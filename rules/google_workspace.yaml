@@ -1,0 +1,52 @@
+# TLSOC rule: Google Workspace activity for applications without a dedicated
+# rule (groups, rules, context-aware access, admin data actions, calendar,
+# meet). Maps the common activity fields; the whole `params` object is kept
+# in google_workspace.params.
+#
+# Input: one Admin SDK Reports API activity per line, as written by the TLSOC
+# Google Workspace collector. Besides Google's own fields (id, actor, events,
+# ipAddress, ...), the collector adds `params`: the event's `parameters` list
+# turned into a {name: value} object, which is what the params.* mappings read.
+# Without the collector (plain API output) the params.* fields stay empty.
+pattern_name: "google_workspace"
+source: "google_workspace"                  # topic tlsoc.logs.google_workspace, index fosstlsoc-logs-google_workspace-*
+aliases:
+  - "google_workspace_groups"
+  - "google_workspace_rules"
+  - "google_workspace_context_aware_access"
+  - "google_workspace_admin_data_action"
+  - "google_workspace_calendar"
+  - "google_workspace_meet"
+
+strategy: "json_map"
+
+timestamp:
+  field: id.time
+  format: iso8601
+
+mapping:
+  events.0.name: "event.action"
+  events.0.type: "google_workspace.event.type"
+  id.applicationName: "event.provider"
+  id.uniqueQualifier: "google_workspace.id.unique_qualifier"
+  id.customerId: "organization.id"
+  isAgenticAction: "google_workspace.is_agentic_action"
+
+  actor.email: "user.email"
+  actor.profileId: "user.id"
+  actor.callerType: "google_workspace.actor.type"
+  actor.key: "google_workspace.actor.key"
+  ipAddress: "source.ip"
+  ownerDomain: "google_workspace.organization.domain"
+  networkInfo.regionCode: "google_workspace.network.region_code"
+  networkInfo.subdivisionCode: "google_workspace.network.subdivision_code"
+  networkInfo.ipAsn: "google_workspace.network.asn"
+
+  # Whole object with app-specific keys: `|flattened` makes the index template
+  # store it as one field (the engine ignores the hint; the event is unchanged).
+  params: "google_workspace.params|flattened"
+
+static:
+  event.kind: "event"
+  event.dataset: "google_workspace"
+  service.type: "google_workspace"

@@ -188,6 +188,16 @@ static:
   string and the event survives. These two suffixes are the **only** value
   transforms the engine has (no lookups, no string ops) — anything fancier
   belongs downstream (Logstash / ES ingest pipeline).
+- **Whole JSON objects (`json_map`):** a path that points at an object copies
+  the whole object, e.g. `params: "google_workspace.params"`. When its keys
+  vary between events, mark it `|flattened`:
+  `params: "google_workspace.params|flattened"`. The engine ignores this hint
+  (the event is unchanged); the index template stores the object as one
+  Elasticsearch `flattened` field whose keys stay searchable
+  (`google_workspace.params.login_type: "x"`, no `.keyword` sub-field, values
+  compared as text). Without it the template types the field `keyword` and
+  Elasticsearch rejects every document that carries the object.
+  `test_template.py` fails on such a field.
 - **Fan-out:** a mapping value may be a **list** of targets — one capture fills
   several fields: `host: ["host.name", "observer.hostname"]` (e.g. a proxy
   node name that is both the host and, semantically, the observing device).

@@ -1,0 +1,50 @@
+# TLSOC rule: Google Workspace Gmail activity (Reports API application "gmail").
+#
+# Input: one Admin SDK Reports API activity per line, as written by the TLSOC
+# Google Workspace collector. Besides Google's own fields (id, actor, events,
+# ipAddress, ...), the collector adds `params`: the event's `parameters` list
+# turned into a {name: value} object, which is what the params.* mappings read.
+# Without the collector (plain API output) the params.* fields stay empty.
+pattern_name: "google_workspace_gmail"
+source: "google_workspace_gmail"            # topic tlsoc.logs.google_workspace_gmail, index fosstlsoc-logs-google_workspace_gmail-*
+
+strategy: "json_map"
+
+timestamp:
+  field: id.time
+  format: iso8601
+
+mapping:
+  events.0.name: "event.action"
+  events.0.type: "google_workspace.event.type"
+  id.applicationName: "event.provider"
+  id.uniqueQualifier: "google_workspace.id.unique_qualifier"
+  id.customerId: "organization.id"
+  isAgenticAction: "google_workspace.is_agentic_action"
+
+  actor.email: "user.email"
+  actor.profileId: "user.id"
+  actor.callerType: "google_workspace.actor.type"
+  actor.key: "google_workspace.actor.key"
+  ipAddress: "source.ip"
+  ownerDomain: "google_workspace.organization.domain"
+  networkInfo.regionCode: "google_workspace.network.region_code"
+  networkInfo.subdivisionCode: "google_workspace.network.subdivision_code"
+  networkInfo.ipAsn: "google_workspace.network.asn"
+
+  params.event_info.mail_event_type: "google_workspace.gmail.event_type|int"
+  params.event_info.success: "google_workspace.gmail.success"
+  params.message_info.subject: "email.subject"
+  params.message_info.rfc2822_message_id: "email.message_id"
+  params.message_info.flattened_destinations: "google_workspace.gmail.destinations"
+  params.message_info.link_domain: "google_workspace.gmail.link_domain"
+  params.message_info.is_spam: "google_workspace.gmail.is_spam"
+  params.message_info.action_type: "google_workspace.gmail.action_type|int"
+  params.message_info.num_message_attachments: "google_workspace.gmail.attachment_count|int"
+  params.message_info.payload_size: "google_workspace.gmail.payload_size|int"
+
+static:
+  event.kind: "event"
+  event.category: "email"
+  event.dataset: "google_workspace.gmail"
+  service.type: "google_workspace"

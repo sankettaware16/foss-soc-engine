@@ -1,0 +1,54 @@
+# TLSOC rule: Google Workspace Alert Center alerts.
+#
+# Input: one Alert Center API alert per line (alertId, type, source,
+# startTime, metadata, data, ...), as written by the TLSOC Google Workspace
+# collector. The type-specific `data` object is kept whole in
+# google_workspace.alert.data; its common keys are also mapped below.
+pattern_name: "google_workspace_alerts"
+source: "google_workspace_alerts"           # topic tlsoc.logs.google_workspace_alerts, index fosstlsoc-logs-google_workspace_alerts-*
+
+strategy: "json_map"
+
+timestamp:
+  field: startTime
+  format: iso8601
+
+mapping:
+  alertId: "event.id"
+  type: "event.action"
+  source: "google_workspace.alert.source"
+  customerId: "organization.id"
+  endTime: "event.end"
+  createTime: "google_workspace.alert.create_time"
+  updateTime: "google_workspace.alert.update_time"
+  deleted: "google_workspace.alert.deleted"
+  securityInvestigationToolLink: "event.reference"
+  metadata.severity: "google_workspace.alert.severity"
+  metadata.status: "google_workspace.alert.status"
+  metadata.assignee: "google_workspace.alert.assignee"
+  data.@type: "google_workspace.alert.data_type"
+  data.name: "rule.name"
+
+  data.email: "user.email"
+  data.loginDetails.ipAddress: "source.ip"
+  data.loginDetails.loginTime: "google_workspace.alert.login_time"
+
+  data.maliciousEntity.fromHeader: "email.from.address"
+  data.maliciousEntity.displayName: "google_workspace.alert.sender_display_name"
+  data.maliciousEntity.entity.emailAddress: "google_workspace.alert.malicious_entity.email"
+  data.messages.*.recipient: "email.to.address"
+  data.messages.*.subjectText: "email.subject"
+  data.messages.*.messageId: "email.message_id"
+  data.messages.*.attachmentsSha256Hash: "email.attachments.file.hash.sha256"
+  data.isInternal: "google_workspace.alert.is_internal"
+  data.systemActionType: "google_workspace.alert.system_action"
+
+  # Whole object with alert-type-specific keys: `|flattened` makes the index
+  # template store it as one field (the engine ignores the hint).
+  data: "google_workspace.alert.data|flattened"
+
+static:
+  event.kind: "alert"
+  event.provider: "alert_center"
+  event.dataset: "google_workspace.alerts"
+  service.type: "google_workspace"

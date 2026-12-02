@@ -61,11 +61,14 @@ The template is **generated** — do not hand-edit it:
 python elasticsearch/generate_template.py
 ```
 
-The generator walks every `rules/*.yaml` (mapping targets, `|int`/`|float`
-hints, static keys) plus the engine-added fields, and **refuses to write**
+The generator walks every `rules/*.yaml` (mapping targets, `|int`/`|float`/
+`|flattened` hints, static keys) plus the engine-added fields, and **refuses to write**
 if two rules disagree about a field's shape (scalar vs object) — fix the
 rule instead. New custom fields default to `keyword`; add an entry to
-`TYPE_OVERRIDES` in the generator if a field needs a specific type.
+`TYPE_OVERRIDES` in the generator if a field needs a specific type. A
+mapping that copies a whole JSON object with varying keys must carry
+`|flattened` (it becomes a `flattened` field); `test_template.py` checks every
+golden sample's output against the template and catches a missing hint.
 
 CI runs `python elasticsearch/generate_template.py --check`, which writes
 nothing and fails (listing the added/removed fields) when the committed JSON is

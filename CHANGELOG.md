@@ -57,6 +57,26 @@ this repository adheres to [Semantic Versioning](https://semver.org/).
   PR template with a parser checklist, `rules/README.md`, and a step-by-step
   CONTRIBUTING.md for adding and updating parsers, fixing failed checks,
   changing the pipeline, reviewing and releasing.
+- **Google Workspace parsers** (`json_map`, 10 rules, each with a golden
+  sample): `google_workspace_login`, `_admin`, `_drive`, `_gmail`, `_saml`,
+  `_token`, `_takeout`, `_user_accounts` (Admin SDK Reports API activities),
+  `google_workspace_alerts` (Alert Center) and a generic `google_workspace`
+  rule for the remaining applications (groups, rules, context-aware access,
+  admin data actions, calendar, meet — declared as its `aliases:`). Input is
+  one activity or alert per line as written by the TLSOC Google Workspace
+  collector, which adds a `params` object (an event's `parameters` list as
+  `{name: value}`) that the `params.*` mappings read.
+- `|flattened` mapping hint: marks a target that receives a whole JSON object
+  with varying keys; the index template maps it as an Elasticsearch
+  `flattened` field (keys searchable as `field.key`, no `.keyword` sub-field).
+  The engine ignores the hint. Used by `google_workspace.params` and
+  `google_workspace.alert.data`, which as `keyword` would have made
+  Elasticsearch reject every document carrying them.
+- `test_template.py` (`template_fit` in `test_all.py` and CI): checks every
+  golden event against the index template without an Elasticsearch, so a rule
+  can no longer emit a value its own template cannot index (an object in a
+  `keyword` field is rejected; text in an `ip` or number field is silently
+  dropped under `ignore_malformed`).
 
 ### Changed
 

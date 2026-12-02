@@ -42,6 +42,11 @@ CHECKS = [
     ("template", ["elasticsearch/generate_template.py", "--check"],
      "the Elasticsearch index template matches the rules",
      "`python3 elasticsearch/generate_template.py` and commit the JSON"),
+    ("template_fit", ["test_template.py"],
+     "every golden event can be indexed with the index template",
+     "fix the field the output names: a whole JSON object needs `|flattened` "
+     "on its mapping target, a non-number needs a different field or a "
+     "TYPE_OVERRIDES entry; then regenerate the template"),
     ("timestamps", ["test_timestamps.py"],
      "every rule's timestamp: block parses and normalizes to UTC",
      "check the rule's timestamp: block (docs/writing-rules.md §5)"),

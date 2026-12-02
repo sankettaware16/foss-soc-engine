@@ -14,7 +14,9 @@ mapping conflicts impossible for every known field.
 Regenerate after adding or changing rules:
     python elasticsearch/generate_template.py
 The script REFUSES to write if two rules disagree about a field's shape
-(scalar vs object) — fix the rule, don't hand-edit the JSON.
+(scalar vs object) — fix the rule, don't hand-edit the JSON. A mapping target
+that receives a whole JSON object is marked `|flattened` in the rule (see
+FLATTENED_MAPPING).
 
 CI runs `python elasticsearch/generate_template.py --check`: it writes
 nothing and fails if the committed JSON is not what the rules generate, so a
@@ -43,6 +45,18 @@ KEYWORD_MAPPING = {
     "type": "keyword",
     "ignore_above": 1024,
     "fields": {"keyword": {"type": "keyword", "ignore_above": 1024}},
+}
+
+# A mapping target marked `|flattened` receives a whole JSON object whose keys
+# vary. Mapped as `keyword`, Elasticsearch would
+# reject every document carrying it (an object is not a string); left to
+# dynamic mapping, every key becomes its own field and the index runs into the
+# field limit or a type clash between sources. `flattened` stores the object
+# as ONE field whose keys stay searchable  
+# The engine ignores the hint - only this template uses it.
+FLATTENED_MAPPING = {
+    "type": "flattened",
+    "ignore_above": 1024,
 }
 
 # Indices the template applies to. `fosstlsoc-logs-*` is what the TLSOC stack's
@@ -108,6 +122,11 @@ TYPE_OVERRIDES = {
     "nessus.severity_counts.medium": "long",
     "nessus.severity_counts.low": "long",
     "nessus.severity_counts.info": "long",
+    # Google Workspace SAML status codes are names ("SUCCESS_URI",
+    # "REQUESTER_URI"), not numbers - the `status_code$` heuristic below
+    # would type them long and Elasticsearch would drop every value.
+    "google_workspace.saml.status_code": "keyword",
+    "google_workspace.saml.second_level_status_code": "keyword",
 }
 
 # Suffix heuristics, applied when no override / |hint decides.
@@ -127,6 +146,8 @@ def field_type(name, hint=None):
         return ENGINE_FIELDS[name]
     if name in TYPE_OVERRIDES:
         return TYPE_OVERRIDES[name]
+    if hint == "flattened":
+        return "flattened"
     if hint == "int":
         return "long"
     if hint == "float":
@@ -217,6 +238,8 @@ def to_properties(fields):
         leaf = {"type": fields[name]}
         if fields[name] == "keyword":
             leaf.update(KEYWORD_MAPPING)
+        elif fields[name] == "flattened":
+            leaf.update(FLATTENED_MAPPING)
         node[parts[-1]] = leaf
     return root
 

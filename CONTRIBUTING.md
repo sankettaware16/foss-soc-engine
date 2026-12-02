@@ -226,6 +226,7 @@ alone and the usual fix. CI shows the same on the run page.
 | `samples` | a rule has no golden sample, a sample folder has no rule, or a sample holds real-looking data | add the sample; replace the value, or list a harmless one in `allow.txt` |
 | `golden` | a rule's output for its sample changed | intended: `test_golden.py --update <name>` and review the diff; not intended: fix the rule |
 | `template` | rules changed but `soc-index-template.json` did not | `python3 elasticsearch/generate_template.py`, commit the JSON |
+| `template_fit` | a golden event holds a value its template field cannot index (an object in a `keyword` field, text in a number or `ip` field) | a whole JSON object: add `\|flattened` to the mapping target; otherwise map to another field or add a `TYPE_OVERRIDES` entry in the generator; regenerate the template |
 | `timestamps` | a `timestamp:` block does not parse its format | [writing-rules.md §5](docs/writing-rules.md#5-event-time--the-timestamp-block-add-it-to-every-rule) |
 | `sources` | names, aliases or fallback chains route wrongly | [writing-rules.md §8](docs/writing-rules.md#8-hook-your-log-source-to-the-rule) |
 | `skew`, `enrichment`, `internal_map` | engine behaviour changed | these only fail on engine-code changes; run the script alone to see which case |

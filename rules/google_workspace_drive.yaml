@@ -1,0 +1,50 @@
+# TLSOC rule: Google Workspace Drive activity (Reports API application "drive").
+#
+# Input: one Admin SDK Reports API activity per line, as written by the TLSOC
+# Google Workspace collector. Besides Google's own fields (id, actor, events,
+# ipAddress, ...), the collector adds `params`: the event's `parameters` list
+# turned into a {name: value} object, which is what the params.* mappings read.
+# Without the collector (plain API output) the params.* fields stay empty.
+pattern_name: "google_workspace_drive"
+source: "google_workspace_drive"            # topic tlsoc.logs.google_workspace_drive, index fosstlsoc-logs-google_workspace_drive-*
+
+strategy: "json_map"
+
+timestamp:
+  field: id.time
+  format: iso8601
+
+mapping:
+  events.0.name: "event.action"
+  events.0.type: "google_workspace.event.type"
+  id.applicationName: "event.provider"
+  id.uniqueQualifier: "google_workspace.id.unique_qualifier"
+  id.customerId: "organization.id"
+  isAgenticAction: "google_workspace.is_agentic_action"
+
+  actor.email: "user.email"
+  actor.profileId: "user.id"
+  actor.callerType: "google_workspace.actor.type"
+  actor.key: "google_workspace.actor.key"
+  ipAddress: "source.ip"
+  ownerDomain: "google_workspace.organization.domain"
+  networkInfo.regionCode: "google_workspace.network.region_code"
+  networkInfo.subdivisionCode: "google_workspace.network.subdivision_code"
+  networkInfo.ipAsn: "google_workspace.network.asn"
+
+  params.doc_id: "google_workspace.drive.file.id"
+  params.doc_title: "file.name"
+  params.doc_type: "google_workspace.drive.file.type"
+  params.owner: "google_workspace.drive.file.owner.email"
+  params.visibility: "google_workspace.drive.visibility"
+  params.visibility_change: "google_workspace.drive.visibility_change"
+  params.target_user: "user.target.email"
+  params.old_value: "google_workspace.drive.old_value"
+  params.new_value: "google_workspace.drive.new_value"
+  params.primary_event: "google_workspace.drive.primary_event"
+
+static:
+  event.kind: "event"
+  event.category: "file"
+  event.dataset: "google_workspace.drive"
+  service.type: "google_workspace"

@@ -1,0 +1,47 @@
+# TLSOC rule: Google Workspace SAML (third-party SSO) activity (Reports API application "saml").
+#
+# Input: one Admin SDK Reports API activity per line, as written by the TLSOC
+# Google Workspace collector. Besides Google's own fields (id, actor, events,
+# ipAddress, ...), the collector adds `params`: the event's `parameters` list
+# turned into a {name: value} object, which is what the params.* mappings read.
+# Without the collector (plain API output) the params.* fields stay empty.
+pattern_name: "google_workspace_saml"
+source: "google_workspace_saml"             # topic tlsoc.logs.google_workspace_saml, index fosstlsoc-logs-google_workspace_saml-*
+
+strategy: "json_map"
+
+timestamp:
+  field: id.time
+  format: iso8601
+
+mapping:
+  events.0.name: "event.action"
+  events.0.type: "google_workspace.event.type"
+  id.applicationName: "event.provider"
+  id.uniqueQualifier: "google_workspace.id.unique_qualifier"
+  id.customerId: "organization.id"
+  isAgenticAction: "google_workspace.is_agentic_action"
+
+  actor.email: "user.email"
+  actor.profileId: "user.id"
+  actor.callerType: "google_workspace.actor.type"
+  actor.key: "google_workspace.actor.key"
+  ipAddress: "source.ip"
+  ownerDomain: "google_workspace.organization.domain"
+  networkInfo.regionCode: "google_workspace.network.region_code"
+  networkInfo.subdivisionCode: "google_workspace.network.subdivision_code"
+  networkInfo.ipAsn: "google_workspace.network.asn"
+
+  params.application_name: "google_workspace.saml.application_name"
+  params.initiated_by: "google_workspace.saml.initiated_by"
+  params.failure_type: "google_workspace.saml.failure_type"
+  params.saml_status_code: "google_workspace.saml.status_code"
+  params.saml_second_level_status_code: "google_workspace.saml.second_level_status_code"
+  params.orgunit_path: "google_workspace.saml.orgunit_path"
+  params.device_id: "google_workspace.saml.device_id"
+
+static:
+  event.kind: "event"
+  event.category: "authentication"
+  event.dataset: "google_workspace.saml"
+  service.type: "google_workspace"
