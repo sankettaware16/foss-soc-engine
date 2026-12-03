@@ -17,6 +17,11 @@ this repository adheres to [Semantic Versioning](https://semver.org/).
   and MFA, and the request keys detections pivot on (target user, role ARN,
   policy ARN, bucket, trail name). Tested against 43,141 records from Splunk's
   public attack_data CloudTrail datasets: all parsed, no field type conflicts.
+  Also picks out the fields three common cloud detections need: security group
+  rules (protocol, ports, IPv4/IPv6 CIDRs, so "SSH/RDP open to `0.0.0.0/0`"
+  is a field query), snapshot and AMI sharing (`shared_with`: account IDs, or
+  `all` = made public) and the launched instance type; sets `event.dataset:
+  aws.cloudtrail`.
 - **Sources connect by name — one topic per source.** Every log source has one
   name used end to end: rsyslog tag (`meta.source_program`), Kafka topic
   `tlsoc.logs.<source>`, the rule that declares `source: <source>`, output file

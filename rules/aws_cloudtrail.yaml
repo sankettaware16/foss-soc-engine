@@ -94,6 +94,25 @@ mapping:
   requestParameters.bucketName: "aws.cloudtrail.request_parameters.bucket_name"
   requestParameters.name: "aws.cloudtrail.request_parameters.name"   # trail name (StopLogging, DeleteTrail, UpdateTrail)
 
+  requestParameters.instanceType: "aws.cloudtrail.request_parameters.instance_type"
+
+  requestParameters.groupId: "aws.cloudtrail.request_parameters.group_id"
+  requestParameters.ipPermissions.items.*.ipProtocol: "aws.cloudtrail.request_parameters.ip_permissions.ip_protocol"
+  requestParameters.ipPermissions.items.*.fromPort: "aws.cloudtrail.request_parameters.ip_permissions.from_port|int"
+  requestParameters.ipPermissions.items.*.toPort: "aws.cloudtrail.request_parameters.ip_permissions.to_port|int"
+  requestParameters.ipPermissions.items.*.ipRanges.items.*.cidrIp: "aws.cloudtrail.request_parameters.ip_permissions.cidr_ip"
+  requestParameters.ipPermissions.items.*.ipv6Ranges.items.*.cidrIpv6: "aws.cloudtrail.request_parameters.ip_permissions.cidr_ipv6"
+
+  requestParameters.snapshotId: "aws.cloudtrail.request_parameters.snapshot_id"                    # EBS (ModifySnapshotAttribute)
+  requestParameters.dBSnapshotIdentifier: "aws.cloudtrail.request_parameters.snapshot_id"          # RDS (ModifyDBSnapshotAttribute)
+  requestParameters.dBClusterSnapshotIdentifier: "aws.cloudtrail.request_parameters.snapshot_id"   # Aurora (ModifyDBClusterSnapshotAttribute)
+  requestParameters.imageId: "aws.cloudtrail.request_parameters.image_id"                          # AMI (ModifyImageAttribute)
+  requestParameters.createVolumePermission.add.items.*.userId: "aws.cloudtrail.request_parameters.shared_with"
+  requestParameters.createVolumePermission.add.items.*.group: "aws.cloudtrail.request_parameters.shared_with"
+  requestParameters.launchPermission.add.items.*.userId: "aws.cloudtrail.request_parameters.shared_with"
+  requestParameters.launchPermission.add.items.*.group: "aws.cloudtrail.request_parameters.shared_with"
+  requestParameters.valuesToAdd: "aws.cloudtrail.request_parameters.shared_with"                   # RDS / Aurora
+
   # Resources the call touched (list)
   resources.*.ARN: "aws.cloudtrail.resources.arn"
   resources.*.type: "aws.cloudtrail.resources.type"
@@ -104,3 +123,4 @@ static:
   observer.product: "CloudTrail"
   service.type: "aws_cloudtrail"
   event.kind: "event"
+  event.dataset: "aws.cloudtrail"  
