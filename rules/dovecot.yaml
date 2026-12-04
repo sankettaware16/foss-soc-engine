@@ -1,0 +1,264 @@
+pattern_name: "dovecot"
+source: "dovecot"            # topic tlsoc.logs.dovecot, index fosstlsoc-logs-dovecot-*
+aliases: ["dovecot-auth"]       # program tag of older Dovecot auth processes
+strategy: "multi_match"
+
+# Dovecot IMAP/POP3 server: mailbox logins (success and failure), password
+# checks, logouts, LMTP mail delivery and server events.
+#
+# Where the lines come from: Dovecot logs to syslog's mail facility, so on a
+# TLSOC-onboarded host its lines share /var/log/mail.log with Postfix and
+# arrive on topic tlsoc.logs.postfix. rules/postfix.yaml lists this rule in
+# its fallback: chain, so every mail.log line Postfix does not parse is tried
+# here. A host that logs Dovecot to its own file or topic reaches this rule
+# directly by the source name "dovecot".
+#
+# Field order: the login line is built from Dovecot's login_log_format_elements
+# setting, which sites can reorder or trim. The key=value fields are therefore
+# read with independent look-aheads (%{fields}), not a fixed sequence.
+#
+# Versions: Dovecot 2.3 writes "Disconnected (auth failed, 1 attempts in 2
+# secs)"; 2.4 writes "Login aborted: ... (auth failed, ...) (auth_failed)" and
+# adds a machine-readable code, mapped to event.code. Both are handled.
+#
+# Note: with auth_verbose_passwords enabled, Dovecot itself writes (part of)
+# the attempted password into the line; it is not mapped, but event.original
+# keeps the raw line.
+
+vars:
+  # Login-process name: imap-login, pop3-login, submission-login, ...
+  login: '(?P<service>imap|pop3|submission|managesieve)-login: (?:Info: )?'
+  # Order-independent key=value fields of login lines; each one optional.
+  fields: '(?=(?:.*?\buser=<(?P<user>[^>]*)>)?)(?=(?:.*?\bmethod=(?P<method>[\w-]+))?)(?=(?:.*?\brip=(?P<ip>[0-9A-Fa-f:.]+))?)(?=(?:.*?\blip=(?P<lip>[0-9A-Fa-f:.]+))?)(?=(?:.*?\bsession=<(?P<session>[^>]*)>)?)(?=(?:.*?, (?P<tls>TLS|secured)\b)?)'
+  # Session processes after login: imap(user)<pid><session>: ...
+  sess: '(?P<service>imap|pop3|managesieve|submission|IMAP|POP3)\((?P<user>[^)]*)\)(?:<\d+>)?(?:<(?P<session>[^>]*)>)?: (?:Info: )?'
+
+# multi_match applies static: per pattern only, so every pattern merges these.
+x-dovecot-static: &base
+  service.type: "dovecot"
+  observer.vendor: "Dovecot"
+  observer.product: "Dovecot"
+  event.kind: "event"
+
+# rsyslog prefixes each mail.log line with an ISO-8601 stamp carrying its
+# offset (TLSOC onboarding default), the same as rules/postfix.yaml. Lines in
+# classic "Mon DD HH:MM:SS" syslog form still parse; they keep ingest time and
+# are tagged event.timestamp_source: ingest_fallback.
+timestamp:
+  regex: '^(?P<ts>\d{4}-\d{2}-\d{2}T\S+)'
+  format: iso8601
+
+patterns:
+  # --- Logins -------------------------------------------------------------
+
+  - name: "login_success"
+    prematch: "Login: "
+    regex: '%{login}Login: %{fields}'
+    mapping: &login_fields
+      service: "network.protocol"
+      user: "user.name"
+      method: "authentication.method"
+      ip: "source.ip"
+      lip: "destination.ip"
+      session: "dovecot.session_id"
+      tls: "dovecot.secured"
+    static:
+      <<: *base
+      event.action: "login"
+      event.outcome: "success"
+
+  # "Disconnected (auth failed, 2 attempts in 5 secs)" (2.3),
+  # "Login aborted: Connection closed (auth failed, ...) (auth_failed)" (2.4),
+  # plaintext refused, failed proxy login.
+  - name: "login_failed"
+    prematch: ["auth failed", "plaintext auth", "cleartext auth", "authentication attempts"]
+    regex: '%{login}(?P<disconnect>.*?) ?\((?P<reason>auth failed, (?P<attempts>\d+) attempts(?: in \d+ secs)?|tried to use (?:disabled|disallowed) \w+ auth|proxy dest auth failed|\d+ authentication attempts)\)(?: \((?P<code>[a-z_]+)\))?%{fields}'
+    mapping:
+      <<: *login_fields
+      reason: "event.reason"
+      code: "event.code"
+      attempts: "dovecot.auth.attempts|int"
+      disconnect: "dovecot.disconnect_reason"
+    static:
+      <<: *base
+      event.action: "login"
+      event.outcome: "failure"
+
+  # Dovecot 1.x/2.0: "Aborted login: user=<x>, method=PLAIN, rip=..." (no reason).
+  - name: "login_failed_legacy"
+    prematch: "Aborted login: user=<"
+    regex: '%{login}Aborted login: %{fields}'
+    mapping: *login_fields
+    static:
+      <<: *base
+      event.action: "login"
+      event.outcome: "failure"
+
+  # Connections that never tried to log in: scanners, TLS probes, clients
+  # that gave up mid-SASL.
+  - name: "login_no_attempt"
+    prematch: ["no auth attempts", "before auth was ready", "didn't finish", "during TLS handshake"]
+    regex: '%{login}(?P<disconnect>.*?) ?\((?P<reason>no auth attempts(?: in \d+ secs)?|disconnected before auth was ready, waited \d+ secs|client didn''t finish \S+ auth, waited \d+ secs|disconnected during TLS handshake)\)(?: \((?P<code>[a-z_]+)\))?%{fields}'
+    mapping:
+      <<: *login_fields
+      reason: "event.reason"
+      code: "event.code"
+      disconnect: "dovecot.disconnect_reason"
+    static:
+      <<: *base
+      event.action: "disconnect"
+      event.outcome: "unknown"
+
+  # Any other login-process disconnect ("Disconnected: Inactivity", ...).
+  - name: "login_disconnect"
+    prematch: ["Disconnected", "Aborted login", "Login aborted"]
+    regex: '%{login}(?P<disconnect>Disconnected|Aborted login|Login aborted)\b%{fields}'
+    mapping:
+      <<: *login_fields
+      disconnect: "dovecot.disconnect_reason"
+    static:
+      <<: *base
+      event.action: "disconnect"
+      event.outcome: "unknown"
+
+  # --- Password checks by the auth process --------------------------------
+
+  # Dovecot 2.4: auth(user,ip,...)<session>: Info: sql: Password mismatch
+  #              auth-worker(user,ip)<pid><session>: request [3]: pam: pam_authenticate() failed: ...
+  - name: "auth_failed_24"
+    prematch: ["nknown user", "assword mismatch", "nvalid credentials", "_authenticate() failed"]
+    regex: 'auth(?:-worker)?\((?P<user>[^,()<>]*),(?P<ip>[0-9A-Fa-f:.]+)[^)]*\)(?:<[^>]*>){0,2}: (?:request \[\d+\]: )?(?:Info: )?(?P<driver>[a-z][\w-]*): (?P<reason>[Uu]nknown user|[Pp]assword mismatch|[Ii]nvalid credentials|\w+_authenticate\(\) failed: (?:User not known to the underlying authentication module|Authentication failure|Permission denied|[^:(]+))'
+    mapping: &auth_fields
+      user: "user.name"
+      ip: "source.ip"
+      driver: "dovecot.auth.driver"
+      reason: "event.reason"
+    static:
+      <<: *base
+      event.action: "authentication"
+      event.outcome: "failure"
+
+  # Dovecot 2.3: passwd-file(alice,203.0.113.5,<session>): Password mismatch
+  #              auth-worker(304): pam(user,203.0.113.5): pam_authenticate() failed: ...
+  - name: "auth_failed"
+    prematch: ["nknown user", "assword mismatch", "nvalid credentials", "_authenticate() failed", "user not found"]
+    regex: '(?P<driver>[a-z][\w-]*)\((?P<user>[^,()<>]*),(?P<ip>[0-9A-Fa-f:.]+)[^)]*\): (?P<reason>[Uu]nknown user|[Pp]assword mismatch|[Ii]nvalid credentials|\w+_authenticate\(\) failed: (?:User not known to the underlying authentication module|Authentication failure|Permission denied|[^:(]+)|user not found(?: from userdb)?)'
+    mapping: *auth_fields
+    static:
+      <<: *base
+      event.action: "authentication"
+      event.outcome: "failure"
+
+  # PAM's own line for a Dovecot login (pam_unix(dovecot:auth) / dovecot-mail).
+  - name: "pam_auth_failed"
+    prematch: "tty=dovecot"
+    regex: 'pam_unix\((?P<pam>dovecot[\w-]*):auth\): authentication failure;.*? ruser=(?P<user>\S*) rhost=(?P<ip>[0-9A-Fa-f:.]+)(?:\s+user=(?P<target>\S+))?'
+    mapping:
+      user: "user.name"
+      ip: "source.ip"
+      target: "user.target.name"
+      pam: "dovecot.auth.pam_service"
+    static:
+      <<: *base
+      event.action: "authentication"
+      event.outcome: "failure"
+      event.reason: "authentication failure"
+      dovecot.auth.driver: "pam"
+
+  # --- Sessions after login -------------------------------------------------
+
+  - name: "logout"
+    prematch: "Logged out"
+    regex: '%{sess}Disconnected: Logged out(?=(?:.*?\bin=(?P<bytes_in>\d+) out=(?P<bytes_out>\d+))?)(?=(?:.*?\bbytes=(?P<bytes_in_v1>\d+)/(?P<bytes_out_v1>\d+))?)'
+    mapping: &session_fields
+      service: "network.protocol"
+      user: "user.name"
+      session: "dovecot.session_id"
+      bytes_in: "dovecot.session.bytes_in|int"
+      bytes_out: "dovecot.session.bytes_out|int"
+      bytes_in_v1: "dovecot.session.bytes_in|int"
+      bytes_out_v1: "dovecot.session.bytes_out|int"
+    static:
+      <<: *base
+      event.action: "logout"
+      event.outcome: "success"
+
+  # "Disconnected: Connection closed (UID FETCH finished ...)", Inactivity, ...
+  - name: "session_disconnect"
+    prematch: "Disconnected: "
+    regex: '%{sess}Disconnected: (?P<disconnect>[^(]*?)(?= \(| in=| top=| bytes=|$)(?=(?:.*?\bin=(?P<bytes_in>\d+) out=(?P<bytes_out>\d+))?)'
+    mapping:
+      <<: *session_fields
+      disconnect: "dovecot.disconnect_reason"
+    static:
+      <<: *base
+      event.action: "disconnect"
+      event.outcome: "unknown"
+
+  # --- Mail delivery --------------------------------------------------------
+
+  # lmtp(alice)<pid><session>: msgid=<id@example.org>: saved mail to INBOX
+  - name: "delivery"
+    prematch: "saved mail to"
+    regex: '(?P<agent>lmtp|lda)\((?P<user>[^)]*)\)(?:<\d+>)?(?:<(?P<session>[^>]*)>)?: (?:Info: )?(?:msgid=(?:<(?P<msgid>[^>]*)>|(?P<msgid_raw>[^:\s]+)): )?saved mail to (?P<mailbox>.+)$'
+    mapping:
+      agent: "network.protocol"
+      user: "user.name"
+      session: "dovecot.session_id"
+      msgid: "email.message_id"
+      msgid_raw: "email.message_id"
+      mailbox: "dovecot.mailbox"
+    static:
+      <<: *base
+      event.action: "deliver"
+      event.outcome: "success"
+
+  # lmtp(4265): Connect from 127.0.0.1 / Disconnect from 127.0.0.1: Logged out (state=READY)
+  - name: "lmtp_connect"
+    prematch: "Connect from"
+    regex: 'lmtp\((?P<pid>\d+)\): (?:Info: )?Connect from (?P<ip>[0-9A-Fa-f:.]+)'
+    mapping: &lmtp_fields
+      ip: "source.ip"
+      pid: "process.pid|int"
+    static:
+      <<: *base
+      event.action: "connect"
+      network.protocol: "lmtp"
+
+  - name: "lmtp_disconnect"
+    prematch: "Disconnect from"
+    regex: 'lmtp\((?P<pid>\d+)\): (?:Info: )?Disconnect from (?P<ip>[0-9A-Fa-f:.]+)(?:: (?P<disconnect>[^(]*?))?(?: \(|$)'
+    mapping:
+      <<: *lmtp_fields
+      disconnect: "dovecot.disconnect_reason"
+    static:
+      <<: *base
+      event.action: "disconnect"
+      network.protocol: "lmtp"
+
+  # --- Server and everything else ------------------------------------------
+
+  # master: Dovecot v2.3.21 starting up / Warning: Killed with signal 15 ...
+  - name: "service"
+    prematch: "master: "
+    regex: 'dovecot(?:\[\d+\])?: master: (?:(?P<level>Info|Warning|Error|Fatal|Panic): )?(?P<message>.+)$'
+    mapping:
+      level: "log.level"
+      message: "message"
+    static:
+      <<: *base
+      event.action: "service"
+      process.name: "master"
+
+  # Catch-all LAST: any other Dovecot line (errors, warnings, debug) is kept as
+  # an event instead of going to the DLQ.
+  - name: "other"
+    prematch: "dovecot"
+    regex: 'dovecot(?:\[\d+\])?: (?:(?P<process>[a-z][\w-]*)(?:\([^)]*\))?(?:<[^>]*>){0,2}: )?(?:(?P<level>Info|Warning|Error|Fatal|Panic): )?(?P<message>.+)$'
+    mapping:
+      process: "process.name"
+      level: "log.level"
+      message: "message"
+    static:
+      <<: *base
+      event.action: "other"
