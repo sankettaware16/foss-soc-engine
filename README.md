@@ -244,6 +244,7 @@ clock or timezone label is wrong — fix the source, not the engine.
 | [Writing Rules](docs/writing-rules.md) | Rule authoring guide, strategy selection, ECS cheat-sheet, AI master prompt |
 | [Web UI Guide](docs/web-ui-guide.md) | The browser console: features, sign-in, network deployment |
 | [Development & Testing](docs/development.md) | Test tools, golden samples, CI, contributing workflow |
+| [Migration and backup](docs/migration.md) | Back up configuration, migrate to a new server, shared backup with TLSOCDockerDeploy |
 | [Upgrading](docs/upgrading.md) | Zero-data-loss migration from an older deployment |
 | [Kibana Plugin](elk-plugin/README.md) | Architecture and installation of the in-Kibana console |
 | [Roadmap](docs/roadmap.md) | Planned engine work |
