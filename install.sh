@@ -1,8 +1,36 @@
 #!/bin/bash
-
 # FOSS SOC Engine - Installation Script
-#!/bin/bash
 set -e
+
+# ---- Flags ----
+RESTORE_FROM=""
+for arg in "$@"; do
+  case "$arg" in
+    --restore-from=*) RESTORE_FROM="${arg#--restore-from=}" ;;
+    --help|-h)
+      echo "Usage: ./install.sh [--restore-from=BACKUP_DIR]"
+      echo ""
+      echo "Options:"
+      echo "  --restore-from=DIR  Restore config.yaml, rules, and internal IP map"
+      echo "                      from a backup before installing. The backup is"
+      echo "                      created by backup-config.sh."
+      echo "  --help              Show this help"
+      exit 0
+      ;;
+  esac
+done
+
+# ---- Restore from backup ----
+if [ -n "$RESTORE_FROM" ]; then
+  if [ -f ./restore-config.sh ]; then
+    echo "[+] Restoring configuration from $RESTORE_FROM"
+    chmod +x ./restore-config.sh
+    ./restore-config.sh "$RESTORE_FROM"
+    echo ""
+  else
+    echo "[!] restore-config.sh not found — skipping restore"
+  fi
+fi
 
 echo "[+] Installing Python dependencies"
 # Installing with --break-system-packages as requested for system-wide install
