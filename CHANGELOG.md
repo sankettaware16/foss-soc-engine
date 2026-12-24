@@ -9,6 +9,20 @@ this repository adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Dovecot parser** (`rules/dovecot.yaml`, source `dovecot`): IMAP/POP3
+  mailbox logins (success and failure, Dovecot 2.3 and 2.4 wording, 2.4
+  failure codes in `event.code`), password checks by the auth process
+  (passwd-file, SQL, LDAP, PAM), logouts with byte counts, scanner probes that
+  never authenticate, LMTP mail delivery, and server events; a last-resort
+  pattern keeps any other Dovecot line instead of dead-lettering it. Login
+  fields are read order-independently, since sites can reorder
+  `login_log_format_elements`. Dovecot logs into `mail.log`, which onboarding
+  ships as source `postfix`, so `rules/postfix.yaml` now hands the lines it
+  does not parse to this rule (`fallback: ["dovecot"]`); `test_sources.py`
+  checks the chain. Tested against 156 public sample lines (fail2ban, Wazuh,
+  CrowdSec test suites, plus lines generated from a real Dovecot 2.3.21): all
+  Dovecot lines parsed.
+
 - **AWS CloudTrail parser** (`rules/aws_cloudtrail.yaml`, source
   `aws_cloudtrail`, alias `cloudtrail`): one CloudTrail record per line (split
   the S3 `{"Records":[...]}` array in the shipper). Maps the API call, region,

@@ -1,6 +1,9 @@
 pattern_name: "postfix"
 source: "postfix"            # topic tlsoc.logs.postfix, index fosstlsoc-logs-postfix-*
 aliases: ["mail", "maillog"]
+# mail.log also carries Dovecot (IMAP/POP3) lines: whatever this rule does not
+# parse is handed to rules/dovecot.yaml.
+fallback: ["dovecot"]
 
 strategy: "stateful"
 id_regex: '(?P<id>[A-Z0-9]{10,12}):'

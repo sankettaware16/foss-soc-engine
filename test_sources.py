@@ -53,7 +53,8 @@ def test_source_names():
         "vhnginx_access": ["nginx_access", "apache_access"],
         "apache": ["apache_access"], "httpd": ["apache_access"],
         "squid": ["squid_proxy_access"], "dns": ["dnsdist"], "dnsdist": ["dnsdist"],
-        "postfix": ["postfix"], "mail": ["postfix"],
+        "postfix": ["postfix", "dovecot"], "mail": ["postfix", "dovecot"],
+        "dovecot": ["dovecot"], "dovecot-auth": ["dovecot"],
         "radius": ["radius"], "radiusd": ["radius"], "sso": ["sso"],
         "policyd-spf": ["policyd_spf"], "suricata": ["suricata"],
     }
@@ -142,6 +143,14 @@ def test_topic_routing():
 
     batch, dlq = run(reg, "tlsoc.logs.auth", auth_line)
     check("plain auth line on tlsoc.logs.auth parses", len(batch) == 1 and not dlq)
+
+    # Dovecot logs to mail.log, which onboarding ships as source "postfix".
+    dovecot_line = ("2026-12-04T07:00:53+00:00 mail dovecot: imap-login: Login: user=<alice>, "
+                    "method=PLAIN, rip=203.0.113.10, lip=192.0.2.25, mpid=4251, TLS, session=<uV/jb8lhqo9/AAAB>")
+    batch, dlq = run(reg, "tlsoc.logs.postfix", dovecot_line)
+    check("dovecot line on tlsoc.logs.postfix parses (fallback chain)",
+          len(batch) == 1 and not dlq and batch[0].get("service", {}).get("type") == "dovecot",
+          f"batch={len(batch)} dlq={dlq[:1]}")
 
     batch, dlq = run(reg, "tlsoc.logs.auth", envelope("weird_tag", auth_line))
     check("unknown tag on tlsoc.logs.auth -> topic name used",
