@@ -1,0 +1,193 @@
+# OPNsense packet filter log (filterlog).
+#
+# Each line is the event time added by the log server, a space, then the CSV
+# that OPNsense writes for every packet a logging rule matched:
+#
+#   2026-12-24T15:11:38+05:30 159,,,<rule id>,vtnet0,match,pass,in,4,0x0,,63,6819,0,DF,6,tcp,60,192.0.2.10,198.51.100.38,57404,22,0,S,813234539,,64240,,mss;sackOK;TS;nop;wscale
+#
+# Field order (IPv4):
+#   rule number, sub-rule, anchor, rule id, interface, reason, action, direction,
+#   ip version, tos, ecn, ttl, ip id, fragment offset, ip flags, protocol number,
+#   protocol name, packet length, source ip, destination ip, then per protocol:
+#     tcp  (29 fields): src port, dst port, data length, tcp flags, seq, ack, window, urg, options
+#     udp  (23 fields): src port, dst port, data length
+#     other (icmp, igmp, ...): one or more protocol-specific fields, e.g. datalength=64
+#
+# The engine has no value lookups, so one pattern per direction is what puts the
+# interface in observer.ingress (in) or observer.egress (out) and sets
+# network.direction. Lines no pattern knows (IPv6 for example, never seen in the
+# lab so far) fall through to the generic patterns at the end.
+
+pattern_name: "opnsense_filterlog"
+source: "filterlog"            # the tag on the log server (filterlog.log)
+
+strategy: "multi_match"
+
+vars:
+  # event time added by the log server, then the shared CSV head up to the action.
+  # Now and then a line keeps a second "<host> filterlog[<pid>]" header after the
+  # time (seen once in 50,000 lines on 24 Dec); it is skipped.
+  head: '^(?P<ts>\d{4}-\d{2}-\d{2}T[^ ]+) (?:[^ ,]+ filterlog\[\d+\]:? )?(?P<rule>\d*),(?P<subrule>[^,]+)?,(?P<anchor>[^,]+)?,(?P<rid>[^,]+)?,(?P<iface>[^,]*),(?P<reason>[^,]*),(?P<action>pass|block|reject|binat|nat|rdr|scrub),'
+  # IPv4 header fields between "4," and the protocol number
+  ip4: '4,(?P<tos>[^,]+)?,(?P<ecn>[^,]+)?,(?P<ttl>\d+)?,(?P<ipid>\d+)?,(?P<offset>\d+)?,(?P<ipflags>[^,]+)?,'
+  # packet length, source and destination
+  addrs: '(?P<length>\d*),(?P<src>[^,]+),(?P<dst>[^,]+),'
+  tcp_tail: '(?P<sport>\d+),(?P<dport>\d+),(?P<dlen>\d+)?,(?P<tcpflags>[^,]+)?,(?P<seq>[^,]*),(?P<ack>[^,]*),(?P<window>[^,]*),(?P<urg>[^,]*),(?P<options>[^,]*)$'
+  udp_tail: '(?P<sport>\d+),(?P<dport>\d+),(?P<dlen>\d+)?$'
+  other_tail: '(?:datalength=(?P<dlen>\d+)|(?P<detail>[^\n]*))$'
+
+timestamp:
+  group: ts
+  format: iso8601
+
+# Shared pieces, merged into each pattern below.
+x-filterlog-map: &map
+  rule: "rule.id"
+  rid: "rule.uuid"
+  subrule: "labels.subrule"
+  anchor: "labels.anchor"
+  reason: "event.reason"
+  action: "event.action"
+  tos: "labels.ip_tos"
+  ttl: "labels.ip_ttl"
+  ipid: "labels.ip_id"
+  ipflags: "labels.ip_flags"
+  length: "network.bytes|int"
+  src: "source.ip"
+  dst: "destination.ip"
+  dlen: "labels.data_length"
+
+x-filterlog-static: &base
+  observer.vendor: "OPNsense"
+  observer.product: "OPNsense"
+  observer.type: "firewall"
+  event.kind: "event"
+  event.category: "network"
+  event.type: "connection"
+  network.type: "ipv4"
+
+patterns:
+  # ---- TCP (29 fields) ----
+  - name: "tcp_in"
+    prematch: ",in,4,"
+    regex: '%{head}in,%{ip4}6,tcp,%{addrs}%{tcp_tail}'
+    mapping:
+      <<: *map
+      iface: "observer.ingress.interface.name"
+      sport: "source.port|int"
+      dport: "destination.port|int"
+      tcpflags: "labels.tcp_flags"
+    static:
+      <<: *base
+      network.direction: "ingress"
+      network.transport: "tcp"
+      network.iana_number: "6"
+
+  - name: "tcp_out"
+    prematch: ",out,4,"
+    regex: '%{head}out,%{ip4}6,tcp,%{addrs}%{tcp_tail}'
+    mapping:
+      <<: *map
+      iface: "observer.egress.interface.name"
+      sport: "source.port|int"
+      dport: "destination.port|int"
+      tcpflags: "labels.tcp_flags"
+    static:
+      <<: *base
+      network.direction: "egress"
+      network.transport: "tcp"
+      network.iana_number: "6"
+
+  # ---- UDP (23 fields) ----
+  - name: "udp_in"
+    prematch: ",in,4,"
+    regex: '%{head}in,%{ip4}17,udp,%{addrs}%{udp_tail}'
+    mapping:
+      <<: *map
+      iface: "observer.ingress.interface.name"
+      sport: "source.port|int"
+      dport: "destination.port|int"
+    static:
+      <<: *base
+      network.direction: "ingress"
+      network.transport: "udp"
+      network.iana_number: "17"
+
+  - name: "udp_out"
+    prematch: ",out,4,"
+    regex: '%{head}out,%{ip4}17,udp,%{addrs}%{udp_tail}'
+    mapping:
+      <<: *map
+      iface: "observer.egress.interface.name"
+      sport: "source.port|int"
+      dport: "destination.port|int"
+    static:
+      <<: *base
+      network.direction: "egress"
+      network.transport: "udp"
+      network.iana_number: "17"
+
+  # ---- any other IPv4 protocol: icmp, igmp, ... (21 fields for datalength=) ----
+  - name: "other_in"
+    prematch: ",in,4,"
+    regex: '%{head}in,%{ip4}(?P<protonum>\d+),(?P<proto>[^,]+),%{addrs}%{other_tail}'
+    mapping:
+      <<: *map
+      iface: "observer.ingress.interface.name"
+      protonum: "network.iana_number"
+      proto: "network.transport"
+      detail: "labels.protocol_detail"
+    static:
+      <<: *base
+      network.direction: "ingress"
+
+  - name: "other_out"
+    prematch: ",out,4,"
+    regex: '%{head}out,%{ip4}(?P<protonum>\d+),(?P<proto>[^,]+),%{addrs}%{other_tail}'
+    mapping:
+      <<: *map
+      iface: "observer.egress.interface.name"
+      protonum: "network.iana_number"
+      proto: "network.transport"
+      detail: "labels.protocol_detail"
+    static:
+      <<: *base
+      network.direction: "egress"
+
+  # ---- generic: a filterlog line with a layout not covered above (IPv6, new fields) ----
+  # Keeps the rule, interface, action and direction; the rest stays in the raw line.
+  - name: "generic"
+    prematch: [",in,", ",out,"]
+    regex: '%{head}(?P<dir>in|out),(?P<ipver>\d+),'
+    mapping:
+      rule: "rule.id"
+      rid: "rule.uuid"
+      iface: "labels.interface"
+      reason: "event.reason"
+      action: "event.action"
+      dir: "labels.direction"
+      ipver: "labels.ip_version"
+    static:
+      observer.vendor: "OPNsense"
+      observer.product: "OPNsense"
+      observer.type: "firewall"
+      event.kind: "event"
+      event.category: "network"
+      event.type: "connection"
+
+  # ---- syslog-ng note that identical lines were dropped ----
+  # 2026-12-23T14:40:59+05:30 Last message '11,,,0011223344556677' repeated 5 times, suppressed by syslog-ng on opnsense.example.com
+  - name: "repeat_note"
+    prematch: "suppressed by syslog-ng"
+    regex: '^(?P<ts>\d{4}-\d{2}-\d{2}T[^ ]+) Last message ''(?P<msg>[^'']*)'' repeated (?P<count>\d+) times, suppressed by syslog-ng on (?P<host>\S+)$'
+    mapping:
+      msg: "labels.repeated_message"
+      count: "labels.repeat_count"
+      host: "observer.hostname"
+    static:
+      observer.vendor: "OPNsense"
+      observer.product: "OPNsense"
+      observer.type: "firewall"
+      event.kind: "event"
+      event.category: "network"
+      event.action: "repeated_lines_suppressed"
