@@ -1,0 +1,2 @@
+# IGMP membership reports go to this multicast group address; it is not a host
+224.0.0.22

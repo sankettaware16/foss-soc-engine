@@ -9,6 +9,21 @@ this repository adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **OPNsense filterlog parser** (`rules/filterlog.yaml`, source `filterlog`):
+  the packet filter's CSV log, one line per packet a logging rule matched.
+  IPv4 TCP, UDP and other protocols (ICMP, IGMP) each have a pattern per
+  direction, so the interface lands in `observer.ingress` or
+  `observer.egress` and `network.direction` is `ingress` or `egress`; the
+  action (`pass`/`block`), rule number and rule id, IPs, ports and protocol
+  are mapped, and IP and TCP details go under `labels.*`. A generic pattern
+  keeps any other layout (for example IPv6) with its rule, interface, action
+  and direction, and syslog-ng's "Last message ... repeated N times" note is
+  parsed with its count. The CSV carries no time, so the rule reads the event
+  time the log server writes in front of it, and skips a duplicated
+  `<host> filterlog[<pid>]` header if one slips through. Tested against
+  50,000 lines of real lab traffic: all parsed, and a field-by-field check
+  against the raw CSV found no differences.
+
 - **Dovecot parser** (`rules/dovecot.yaml`, source `dovecot`): IMAP/POP3
   mailbox logins (success and failure, Dovecot 2.3 and 2.4 wording, 2.4
   failure codes in `event.code`), password checks by the auth process
